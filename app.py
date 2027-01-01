@@ -6,10 +6,12 @@ import io
 from flask import Flask, jsonify, render_template, request
 from PIL import Image
 
+from explain import parts
 from model import CLASSES, Classifier
 from photo import PhotoError, load, prepare
 
 MAX_BYTES = 10 * 1024 * 1024
+EXPLAINED = 5  # classes, the most likely ones
 
 
 def create_app(classifier=None):
@@ -27,7 +29,10 @@ def create_app(classifier=None):
 
     @app.post("/api")
     def classify():
-        """Takes a picture as the form field "image", or as the whole body."""
+        """Takes a picture as the form field "image", or as the whole body.
+
+        With ?explain=1 the answer also says which parts of the picture decided.
+        """
         upload = request.files.get("image")
         data = upload.read() if upload else request.get_data()
         if not data:
@@ -37,13 +42,17 @@ def create_app(classifier=None):
         except PhotoError as error:
             return failure(str(error), 422)
         result = classifier.classify(image)
-        return jsonify({
+        answer = {
             "status": "success",
             "label": result[0][0],
             "confidence": round(result[0][1], 4),
             "scores": [{"label": name, "score": round(score, 4)} for name, score in result],
             "seen": as_png(image),
-        })
+        }
+        if request.args.get("explain") == "1":
+            maps = parts(classifier, image)
+            answer["parts"] = {name: maps[name].round(2).tolist() for name, _ in result[:EXPLAINED]}
+        return jsonify(answer)
 
     @app.errorhandler(413)
     def too_large(_):

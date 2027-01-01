@@ -5,6 +5,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app import create_app
+from explain import parts
 from model import CLASSES, Classifier, conv2d, max_pool
 from photo import PhotoError, load, prepare
 
@@ -87,6 +88,28 @@ def test_api_with_a_form(client):
 def test_api_with_the_picture_as_the_body(client):
     answer = client.post("/api", data=as_file(picture("white", "navy"), "JPEG").read())
     assert answer.json["label"] == "Trouser"
+
+
+def test_the_toe_makes_it_a_boot(network):
+    image = prepare(load(as_file(picture("white", "#6b3d1c", shape=BOOT)).read()))
+    boot = parts(network, image)["Ankle boot"]
+    assert boot.shape == (28, 28)
+    assert np.abs(boot).max() == pytest.approx(1)
+    assert boot[20:, 14:].max() > boot[:8, 20:].max()  # the toe, against the empty corner
+    flipped = parts(network, image[:, ::-1])["Ankle boot"]
+    assert np.allclose(flipped, boot[:, ::-1], atol=0.35)
+
+
+def test_parts_that_change_nothing_stay_empty(network):
+    assert not np.nan_to_num(parts(network, np.zeros((28, 28)))["Bag"], nan=9).any()
+
+
+def test_api_explains_when_asked(client):
+    file = as_file(picture("white", "navy")).read()
+    assert "parts" not in client.post("/api", data=file).json
+    answer = client.post("/api?explain=1", data=file, content_type="image/png").json
+    assert list(answer["parts"])
+    assert np.shape(answer["parts"]["Trouser"]) == (28, 28)
 
 
 def test_api_errors(client):
