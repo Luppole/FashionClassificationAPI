@@ -30,8 +30,21 @@
   li b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums }
   li i { height: 8px; border-radius: 4px; background: var(--line); min-width: 2px }
   li:first-child i { background: var(--accent) }
-  figure { display: flex; gap: 14px; align-items: center; margin: 24px 0 0 }
-  figure img { width: 84px; height: 84px; image-rendering: pixelated; border-radius: 4px }
+  li button { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
+    margin: -4px -8px; padding: 4px 8px; border: 0; border-radius: 4px; background: none;
+    font: inherit; color: inherit; text-align: left; cursor: pointer }
+  li button:hover { background: var(--panel) }
+  li button[aria-pressed=true] { background: var(--panel); box-shadow: 0 0 0 1px var(--line) }
+  :focus-visible { outline: 2px solid var(--accent) }
+  figure { display: flex; gap: 18px; align-items: start; margin: 26px 0 0 }
+  figure div { position: relative; flex: none; width: 168px; height: 168px; overflow: hidden;
+    border-radius: 4px }
+  figure img, canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+  figure img { image-rendering: pixelated }
+  figcaption p + p { margin-top: 8px }
+  figcaption span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+    margin-right: 6px; border-radius: 2px; background: #f47230 }
+  figcaption span.against::before { background: #338ced }
   figcaption { font-size: 14px; color: var(--soft) }
   .error { color: var(--accent) }
   @media (max-width: 680px) { .work { grid-template-columns: 1fr; gap: 0 }
@@ -69,7 +82,7 @@
     form.append("image", file);
     let answer;
     try {
-      answer = await (await fetch("/api", { method: "POST", body: form })).json();
+      answer = await (await fetch("/api?explain=1", { method: "POST", body: form })).json();
     } catch {
       answer = { error: "The server did not answer. Check that it is still running." };
     }
@@ -83,18 +96,45 @@
     }
     const list = make("ol");
     for (const { label, score } of answer.scores.slice(0, 5)) {
-      const row = make("li", label);
+      const row = make("button", label, { type: "button", onclick: () => explain(label) });
+      row.dataset.label = label;
       const bar = make("i");
       bar.style.width = `${score * 100}%`;
       row.append(bar, make("b", `${Math.round(score * 100)}%`));
-      list.append(row);
+      const item = make("li");
+      item.append(row);
+      list.append(item);
     }
     const seen = make("figure");
-    seen.append(
+    const frame = make("div");
+    const marks = make("canvas", "", { width: 28, height: 28 });
+    frame.append(
       make("img", "", { src: answer.seen, alt: "The picture after it was made small and gray" }),
-      make("figcaption", "What the network saw: 28 by 28 pixels, in gray, with light and dark swapped."),
+      marks,
     );
+    const why = make("p");
+    const caption = make("figcaption");
+    caption.append(why, make("p", "This is all the network saw: 28 by 28 pixels, in gray, with light and dark swapped."));
+    seen.append(frame, caption);
     result.replaceChildren(make("div", answer.label, { id: "label" }), list, seen);
+
+    // Orange where the picture speaks for the class, blue where it speaks against it.
+    function explain(label) {
+      for (const row of list.querySelectorAll("button"))
+        row.setAttribute("aria-pressed", row.dataset.label === label);
+      const context = marks.getContext("2d");
+      const dots = context.createImageData(28, 28);
+      answer.parts[label].flat().forEach((value, i) => {
+        dots.data.set(value > 0 ? [244, 114, 48] : [51, 140, 237], i * 4);
+        dots.data[i * 4 + 3] = Math.abs(value) * 215;
+      });
+      context.putImageData(dots, 0, 0);
+      why.replaceChildren(
+        make("span", `Looks like: ${label}`), make("br"),
+        make("span", "Looks like something else", { className: "against" }),
+      );
+    }
+    explain(answer.label);
   }
 
   document.getElementById("file").addEventListener("change", (e) => classify(e.target.files[0]));

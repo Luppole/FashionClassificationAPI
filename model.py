@@ -36,6 +36,11 @@ def softmax(x):
 ACTIVATIONS = {"linear": lambda x: x, "relu": lambda x: np.maximum(x, 0), "softmax": softmax}
 
 
+def better_mirrored(normal, mirrored):
+    shoe = mirrored[:, SHOES].max(axis=1)
+    return (shoe > SURE_OF_SHOE) & (shoe > normal[:, SHOES].max(axis=1))
+
+
 class Classifier:
     """The network in a .keras file: a zip with the layers as JSON and the weights as HDF5."""
 
@@ -60,6 +65,10 @@ class Classifier:
 
     def predict(self, images):
         """Chances for each class, for images of 28 by 28 with values from 0 to 1."""
+        return softmax(self.evidence(images))
+
+    def evidence(self, images):
+        """What the last layer adds up for each class, before it is turned into chances."""
         x = np.asarray(images, dtype=np.float32).reshape(-1, 28, 28, 1)
         for kind, setting in self.steps:
             if kind == "Flatten":
@@ -68,7 +77,9 @@ class Classifier:
                 x = max_pool(x, setting)
             else:
                 kernel, bias, activation = setting
-                x = activation(conv2d(x, kernel, bias) if kind == "Conv2D" else x @ kernel + bias)
+                x = conv2d(x, kernel, bias) if kind == "Conv2D" else x @ kernel + bias
+                if activation is not softmax:
+                    x = activation(x)
         return x
 
     def predict_both_ways(self, images):
@@ -79,9 +90,7 @@ class Classifier:
         """
         images = np.asarray(images, dtype=np.float32).reshape(-1, 28, 28)
         normal, mirrored = self.predict(images), self.predict(images[:, :, ::-1])
-        shoe = mirrored[:, SHOES].max(axis=1)
-        turn = (shoe > SURE_OF_SHOE) & (shoe > normal[:, SHOES].max(axis=1))
-        return np.where(turn[:, None], mirrored, normal)
+        return np.where(better_mirrored(normal, mirrored)[:, None], mirrored, normal)
 
     def classify(self, image):
         """[(class, chance)] for one image, most likely first."""
